@@ -2060,8 +2060,12 @@
         const nodeB = window.PERSON_MAP?.get(idB);
         if (nodeA && nodeB) {
           if (!confirm(`Rozpojit manželský svazek mezi „${nodeA.name}“ a „${nodeB.name}“?`)) return;
-          nodeA.spouseId = null;
-          nodeB.spouseId = null;
+          const spA = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(nodeA) : (nodeA.spouseId ? [nodeA.spouseId] : []);
+          const spB = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(nodeB) : (nodeB.spouseId ? [nodeB.spouseId] : []);
+          nodeA.spouseIds = spA.filter(id => id !== nodeB.id);
+          nodeB.spouseIds = spB.filter(id => id !== nodeA.id);
+          nodeA.spouseId = nodeA.spouseIds[0] || null;
+          nodeB.spouseId = nodeB.spouseIds[0] || null;
           markDirty(true);
           window.refreshPageView();
           showCmsToast('Manželský svazek byl rozpojen.');
@@ -2234,7 +2238,8 @@
     const childNode = window.PERSON_MAP?.get(childId);
     if (!parentNode || !childNode || parentNode.id === childNode.id) return;
 
-    if (parentNode.spouseId === childNode.id || childNode.spouseId === parentNode.id) {
+    const parentSpouses = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(parentNode) : (parentNode.spouseId ? [parentNode.spouseId] : []);
+    if (parentSpouses.includes(childNode.id)) {
       alert('Partneři v manželském páru nemohou být zároveň rodičem a dítětem.');
       return;
     }
@@ -2258,7 +2263,10 @@
     const nodeB = window.PERSON_MAP?.get(personBId);
     if (!nodeA || !nodeB || nodeA.id === nodeB.id) return;
 
-    if (nodeA.spouseId === nodeB.id && nodeB.spouseId === nodeA.id) {
+    const spA = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(nodeA) : (nodeA.spouseId ? [nodeA.spouseId] : []);
+    const spB = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(nodeB) : (nodeB.spouseId ? [nodeB.spouseId] : []);
+
+    if (spA.includes(nodeB.id) && spB.includes(nodeA.id)) {
       showCmsToast('Tyto dvě osoby jsou již propojeny jako partneři.');
       return;
     }
@@ -2271,34 +2279,27 @@
       return;
     }
 
-    if (nodeA.spouseId && nodeA.spouseId !== nodeB.id) {
-      const oldA = window.PERSON_MAP?.get(nodeA.spouseId);
-      if (!confirm(`Osoba „${nodeA.name}“ je již v páru s „${oldA?.name || ''}“. Chcete původní svazek rozpojit a propojit „${nodeA.name}“ s „${nodeB.name}“?`)) {
-        return;
-      }
-      if (oldA) oldA.spouseId = null;
-      nodeA.spouseId = null;
-    }
-
-    if (nodeB.spouseId && nodeB.spouseId !== nodeA.id) {
-      const oldB = window.PERSON_MAP?.get(nodeB.spouseId);
-      if (!confirm(`Osoba „${nodeB.name}“ je již v páru s „${oldB?.name || ''}“. Chcete původní svazek rozpojit a propojit „${nodeB.name}“ s „${nodeA.name}“?`)) {
-        return;
-      }
-      if (oldB) oldB.spouseId = null;
-      nodeB.spouseId = null;
-    }
-
-    nodeA.spouseId = nodeB.id;
-    nodeB.spouseId = nodeA.id;
+    // Support multiple sequential spouses (e.g. 1st wife and 2nd wife)
+    if (!spA.includes(nodeB.id)) spA.push(nodeB.id);
+    if (!spB.includes(nodeA.id)) spB.push(nodeA.id);
+    nodeA.spouseIds = spA;
+    nodeB.spouseIds = spB;
+    nodeA.spouseId = nodeA.spouseIds[0] || null;
+    nodeB.spouseId = nodeB.spouseIds[0] || null;
 
     // If nodeB had no connections yet, align nodeB horizontally next to nodeA if they are far apart vertically
-    const bChildren = typeof window.getCoupleChildren === 'function'
-      ? (SITE_DATA.familyTree?.nodes || []).filter(n => n.parentId === nodeB.id)
-      : [];
-    if (!nodeB.parentId && bChildren.length === 0 && Math.abs((nodeB.y || 0) - (nodeA.y || 0)) > 40) {
+    const bChildren = (SITE_DATA.familyTree?.nodes || []).filter(n => n.parentId === nodeB.id);
+    if (!nodeB.parentId && bChildren.length === 0 && spB.length === 1 && Math.abs((nodeB.y || 0) - (nodeA.y || 0)) > 40) {
       nodeB.y = nodeA.y;
-      nodeB.x = (nodeA.x || 80) + 280 + 44;
+      // If nodeA already has a spouse to its right, place the new spouse to its left
+      const hasRightSpouse = spA.some(sid => {
+        if (sid === nodeB.id) return false;
+        const other = window.PERSON_MAP?.get(sid);
+        return other && (other.x || 0) >= (nodeA.x || 0);
+      });
+      nodeB.x = hasRightSpouse
+        ? (nodeA.x || 80) - (280 + 44)
+        : (nodeA.x || 80) + 280 + 44;
     }
 
     syncPersonLinksFromTree();
@@ -2352,6 +2353,7 @@
       photos: [{ url: null, caption: 'Nový člen rodu' }],
       parentId: null,
       spouseId: null,
+      spouseIds: [],
       x: coords.x,
       y: coords.y
     };
@@ -2373,11 +2375,12 @@
         : [{ url: member.photo || null, caption: member.photoCaption || member.name }]
     ));
 
-    // Build list of possible parents for this specific person (excluding self, spouse, and own descendants)
+    // Build list of possible parents for this specific person (excluding self, spouses, and own descendants)
+    const memberSpouses = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(member) : (member.spouseId ? [member.spouseId] : []);
     const allPotentialParents = [];
     window.PERSON_MAP?.forEach((p) => {
       const isCycle = typeof window.isGraphAncestorOf === 'function' && window.isGraphAncestorOf(member.id, p.id);
-      if (p.id !== member.id && p.id !== member.spouseId && !isCycle) {
+      if (p.id !== member.id && !memberSpouses.includes(p.id) && !isCycle) {
         allPotentialParents.push(p);
       }
     });
@@ -2417,8 +2420,9 @@
           <select id="edit-tp-parent" class="cms-select">
             <option value="">— Bez nadřazeného rodiče —</option>
             ${allPotentialParents.map(p => {
-              const sp = p.spouseId ? window.PERSON_MAP?.get(p.spouseId) : null;
-              const label = sp ? `${p.name} (⚭ ${sp.name})` : p.name;
+              const pSpouseIds = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(p) : (p.spouseId ? [p.spouseId] : []);
+              const spNames = pSpouseIds.map(sid => window.PERSON_MAP?.get(sid)?.name).filter(Boolean);
+              const label = spNames.length ? `${p.name} (⚭ ${spNames.join(', ')})` : p.name;
               return `
                 <option value="${escapeAttr(p.id)}" ${p.id === currentParentId ? 'selected' : ''}>${escapeHtml(label)}</option>
               `;
@@ -2458,10 +2462,14 @@
       if (nodes.length <= 1) return;
       if (!confirm(`Opravdu chcete trvale odstranit osobu „${member.name}“ z rodokmenu? (Ostatní karty zůstanou na svém místě.)`)) return;
 
-      const survivingSpouseId = member.spouseId || null;
+      const memberSpouseIds = typeof window.getNodeSpouseIds === 'function' ? window.getNodeSpouseIds(member) : (member.spouseId ? [member.spouseId] : []);
+      const survivingSpouseId = memberSpouseIds[0] || null;
       nodes.forEach(n => {
+        if (Array.isArray(n.spouseIds)) {
+          n.spouseIds = n.spouseIds.filter(id => id !== member.id);
+        }
         if (n.spouseId === member.id) {
-          n.spouseId = null;
+          n.spouseId = (Array.isArray(n.spouseIds) && n.spouseIds[0]) || null;
         }
         if (n.parentId === member.id) {
           // If the deleted person had a spouse, transfer children's parentId to the surviving spouse; otherwise clear parentId
