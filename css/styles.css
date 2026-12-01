@@ -1664,7 +1664,6 @@ h1, h2, h3, h4 {
   height: 100vh;
   overflow: hidden;
   padding-bottom: 0;
-  user-select: none;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-parchment);
@@ -1673,6 +1672,10 @@ h1, h2, h3, h4 {
     radial-gradient(rgba(44, 76, 62, 0.08) 1px, transparent 1px);
   background-size: 28px 28px;
   background-position: 0 0, 14px 14px;
+}
+
+.tree-viewport.dragging {
+  user-select: none;
 }
 
 .tree-viewport {

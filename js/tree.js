@@ -53,6 +53,12 @@ window.refreshPageView = function refreshPageView() {
 };
 
 function applyTreeCmsDraftPreviewIfActive() {
+  if (typeof SITE_DATA !== 'undefined' && !window.__POKORNY_LIVE_SITE_DATA__) {
+    try {
+      window.__POKORNY_LIVE_SITE_DATA__ = JSON.parse(JSON.stringify(SITE_DATA));
+    } catch (e) {}
+  }
+
   const params = new URLSearchParams(window.location.search);
   const isCmsMode = params.get('cms') === '1' || sessionStorage.getItem('pokorny_cms_mode') === '1';
   const isPreviewUrl = params.get('cms_preview') === '1';

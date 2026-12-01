@@ -59,6 +59,12 @@
           hasUnpublishedDraft = true;
           Object.assign(SITE_DATA, data.draftData);
           localStorage.setItem('pokorny_cms_draft_data', JSON.stringify(SITE_DATA));
+        } else {
+          hasUnpublishedDraft = false;
+          localStorage.removeItem('pokorny_cms_draft_data');
+          if (window.__POKORNY_LIVE_SITE_DATA__) {
+            Object.assign(SITE_DATA, JSON.parse(JSON.stringify(window.__POKORNY_LIVE_SITE_DATA__)));
+          }
         }
         activateVisualCmsMode();
       } else {
