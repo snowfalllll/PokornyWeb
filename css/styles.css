@@ -2119,13 +2119,42 @@ h1, h2, h3, h4 {
   }
   .modal-pane-media {
     height: auto;
-    min-height: 230px;
-    max-height: 42vh;
+    min-height: 0;
+    max-height: none;
     flex: 0 0 auto;
   }
+  .samsung-gallery-viewer {
+    height: auto;
+  }
   .samsung-main-stage {
-    min-height: 155px;
-    max-height: 26vh;
+    flex: 0 0 auto;
+    height: 220px;
+    min-height: 0;
+    max-height: 32vh;
+    padding: 0.75rem 2.75rem;
+    overflow: hidden;
+  }
+  .samsung-main-img {
+    max-width: 100%;
+    max-height: 100%;
+  }
+  .samsung-placeholder-art {
+    min-height: 0;
+    height: 100%;
+    max-height: 100%;
+    padding: 0.85rem 1rem;
+    overflow: hidden;
+  }
+  .samsung-placeholder-icon {
+    font-size: 1.75rem;
+    margin-bottom: 0.35rem;
+  }
+  .samsung-placeholder-caption {
+    font-size: 0.95rem;
+    line-height: 1.35;
+  }
+  .samsung-caption-bar {
+    padding: 0.45rem 0.9rem;
   }
   .modal-pane-details,
   .modal-pane-text {

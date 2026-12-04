@@ -15,6 +15,8 @@ const BASE_DIR = __dirname;
 const DATA_DIR = path.join(BASE_DIR, 'data');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
 const BACKUPS_INDEX_FILE = path.join(BACKUPS_DIR, 'backups-index.json');
+const PUBLISHED_SNAPSHOTS_DIR = path.join(DATA_DIR, 'published-snapshots');
+const MAX_PUBLISHED_SNAPSHOTS = Math.max(1, Number(process.env.MAX_PUBLISHED_SNAPSHOTS) || 20);
 const UPLOADS_DIR = path.join(BASE_DIR, 'uploads');
 const USCHOVNA_DIR = path.join(BASE_DIR, 'uschovna');
 const CONFIG_FILE = path.join(DATA_DIR, 'admin-config.json');
@@ -26,6 +28,7 @@ const DRAFT_JSON_FILE = path.join(DATA_DIR, 'draft-data.json');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(BACKUPS_DIR)) fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+if (!fs.existsSync(PUBLISHED_SNAPSHOTS_DIR)) fs.mkdirSync(PUBLISHED_SNAPSHOTS_DIR, { recursive: true });
 if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 // If data/ is mounted as an empty Docker volume on first boot, seed data/content.js from data-seed/content.js
@@ -258,6 +261,78 @@ function createBackupSnapshot(siteData, customName, saveType = 'manual') {
   }
   saveBackupsIndex(list);
   return { entry: list[0], backups: list };
+}
+
+function createPublishedSiteSnapshot(customName) {
+  try {
+    const now = new Date();
+    const iso = now.toISOString();
+    const stamp = iso.replace(/[:.]/g, '-').slice(0, 19);
+    const dirName = `published-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
+    const snapshotDir = path.join(PUBLISHED_SNAPSHOTS_DIR, dirName);
+    fs.mkdirSync(snapshotDir, { recursive: true });
+
+    // 1. Copy public root files (*.html except admin.html, plus favicon/robots/sitemap)
+    for (const entry of fs.readdirSync(BASE_DIR, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const name = entry.name;
+      if ((name.endsWith('.html') && name !== 'admin.html') || ['favicon.svg', 'robots.txt', 'sitemap.xml'].includes(name)) {
+        fs.copyFileSync(path.join(BASE_DIR, name), path.join(snapshotDir, name));
+      }
+    }
+
+    // 2. Copy public css/ and js/ (excluding CMS admin files)
+    const copySubdir = (sub, excludeFiles = []) => {
+      const srcDir = path.join(BASE_DIR, sub);
+      if (!fs.existsSync(srcDir)) return;
+      const dstDir = path.join(snapshotDir, sub);
+      fs.mkdirSync(dstDir, { recursive: true });
+      for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+        if (entry.isFile() && !excludeFiles.includes(entry.name)) {
+          fs.copyFileSync(path.join(srcDir, entry.name), path.join(dstDir, entry.name));
+        }
+      }
+    };
+    copySubdir('css', ['admin.css']);
+    copySubdir('js', ['admin.js']);
+
+    // 3. Copy published data files
+    const dstDataDir = path.join(snapshotDir, 'data');
+    fs.mkdirSync(dstDataDir, { recursive: true });
+    if (fs.existsSync(CONTENT_JS_FILE)) {
+      fs.copyFileSync(CONTENT_JS_FILE, path.join(dstDataDir, 'content.js'));
+    }
+    if (fs.existsSync(SITE_JSON_FILE)) {
+      fs.copyFileSync(SITE_JSON_FILE, path.join(dstDataDir, 'site-data.json'));
+    }
+
+    // 4. Write snapshot metadata
+    fs.writeFileSync(path.join(snapshotDir, 'snapshot-meta.json'), JSON.stringify({
+      createdAt: iso,
+      saveName: (customName && String(customName).trim()) ? String(customName).trim() : null
+    }, null, 2), 'utf8');
+
+    // 5. Prune oldest snapshots beyond MAX_PUBLISHED_SNAPSHOTS (default 20)
+    const snapshots = fs.readdirSync(PUBLISHED_SNAPSHOTS_DIR, { withFileTypes: true })
+      .filter(d => d.isDirectory() && d.name.startsWith('published-'))
+      .map(d => ({
+        name: d.name,
+        fullPath: path.join(PUBLISHED_SNAPSHOTS_DIR, d.name),
+        mtimeMs: fs.statSync(path.join(PUBLISHED_SNAPSHOTS_DIR, d.name)).mtimeMs
+      }))
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    for (let i = MAX_PUBLISHED_SNAPSHOTS; i < snapshots.length; i++) {
+      try {
+        fs.rmSync(snapshots[i].fullPath, { recursive: true, force: true });
+      } catch (e) {}
+    }
+
+    return dirName;
+  } catch (err) {
+    console.error('[WARN] Failed to create published site snapshot:', err.message);
+    return null;
+  }
 }
 
 function readBackupSnapshotData(entry) {
@@ -514,12 +589,14 @@ async function handleApiRequest(req, res, parsedUrl) {
     }
 
     const { entry, backups } = createBackupSnapshot(payload.siteData, payload.saveName, 'published');
+    const publishedSnapshot = createPublishedSiteSnapshot(payload.saveName);
 
     return sendJson(res, 200, {
       ok: true,
       savedAt: entry.createdAt,
       backupEntry: entry,
-      backups
+      backups,
+      publishedSnapshot
     });
   }
 
@@ -750,6 +827,7 @@ const MIME_TYPES = {
 const BLOCKED_PATTERNS = [
   /^\/data\/(admin-config\.json|login-attempts\.json|sessions\.json|site-data\.json|draft-data\.json)$/i,
   /^\/data\/backups(\/|$)/i,
+  /^\/data\/published-snapshots(\/|$)/i,
   /^\/data-seed(\/|$)/i,
   /^\/js\/admin\.js$/i,
   /^\/css\/admin\.css$/i,
