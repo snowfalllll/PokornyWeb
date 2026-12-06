@@ -1003,7 +1003,7 @@ function renderPersonCard(member) {
       <!-- Side connector port (Spouse link) -->
       <div class="cms-tree-port cms-port-spouse" data-port="spouse" data-person-id="${member.id}" title="Partnerský bod (přetáhněte na kartu partnera)">⚭</div>
 
-      <button type="button" class="tree-person-trigger" title="Zobrazit detail osobnosti: ${member.name}">
+      <button type="button" class="tree-person-trigger">
         <div class="tree-person-summary">
           <div class="tree-person-role-tag">${roleLabel}</div>
           <div class="tree-person-name">${member.name}</div>
